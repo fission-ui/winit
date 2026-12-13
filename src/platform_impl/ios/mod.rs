@@ -4,8 +4,8 @@ mod app_state;
 mod event_loop;
 mod monitor;
 mod notification_center;
-// UIKit scene lifecycle (required from iOS 27), see scene.rs.
 mod scene;
+mod scene_binding;
 mod view;
 mod view_controller;
 mod window;

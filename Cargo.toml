@@ -1,6 +1,6 @@
 [package]
 name = "fission-winit"
-version = "0.30.13-fission.7"
+version = "0.30.13-fission.8"
 authors = [
     "The winit contributors",
     "Pierre Krieger <pierre.krieger1708@gmail.com>",
@@ -214,6 +214,9 @@ features = [
     "UIResponder",
     "UIScrollView",
     "UIRotationGestureRecognizer",
+    "UIScene",
+    "UISceneDefinitions",
+    "UISceneSession",
     "UIScreen",
     "UIScreenMode",
     "UITapGestureRecognizer",
@@ -222,6 +225,7 @@ features = [
     "UIView",
     "UIViewController",
     "UIWindow",
+    "UIWindowScene",
 ]
 
 [target.'cfg(target_os = "windows")'.dependencies]
@@ -381,7 +385,7 @@ members = ["dpi"]
 
 [workspace.package]
 rust-version = "1.70.0"
-repository = "https://github.com/worka-ai/winit"
+repository = "https://github.com/fission-ui/winit"
 license = "Apache-2.0"
 edition = "2021"
 

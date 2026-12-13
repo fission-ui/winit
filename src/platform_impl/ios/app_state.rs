@@ -434,9 +434,7 @@ pub(crate) fn set_key_window(mtm: MainThreadMarker, window: &Retained<WinitUIWin
         },
     }
     drop(this);
-    // Put the window on the app's UIKit window scene first (scene.rs).
-    super::scene::attach(mtm, window);
-    window.makeKeyAndVisible();
+    super::scene::show(window);
 }
 
 pub(crate) fn queue_gl_or_metal_redraw(mtm: MainThreadMarker, window: Retained<WinitUIWindow>) {
@@ -484,17 +482,17 @@ pub fn did_finish_launching(mtm: MainThreadMarker) {
         // [ApplicationLifecycle] Windows were created before application initialization
         // completed. This may result in incorrect visual appearance.
         // ```
-        let screen = window.screen();
-        let _: () = unsafe { msg_send![&window, setScreen: ptr::null::<AnyObject>()] };
-        window.setScreen(&screen);
+        if !super::scene::assigned(&window) {
+            let screen = window.screen();
+            let _: () = unsafe { msg_send![&window, setScreen: ptr::null::<AnyObject>()] };
+            window.setScreen(&screen);
+        }
 
         let controller = window.rootViewController();
         window.setRootViewController(None);
         window.setRootViewController(controller.as_deref());
 
-        // Put the window on the app's UIKit window scene first (scene.rs).
-        super::scene::attach(mtm, &window);
-        window.makeKeyAndVisible();
+        super::scene::show(&window);
     }
 
     let (windows, events) = AppState::get_mut(mtm).did_finish_launching_transition();
@@ -506,9 +504,7 @@ pub fn did_finish_launching(mtm: MainThreadMarker) {
     // the above window dance hack, could possibly trigger new windows to be created.
     // we can just set those windows up normally, as they were created after didFinishLaunching
     for window in windows {
-        // Put the window on the app's UIKit window scene first (scene.rs).
-        super::scene::attach(mtm, &window);
-        window.makeKeyAndVisible();
+        super::scene::show(&window);
     }
 }
 
@@ -883,6 +879,9 @@ macro_rules! os_capabilities {
 }
 
 os_capabilities! {
+    #[allow(unused)] // Legacy apps and older runtimes use the screen-based path.
+    scenes_err_msg: "-[UIApplication connectedScenes]",
+    scenes: 13-0,
     /// <https://developer.apple.com/documentation/uikit/uiview/2891103-safeareainsets?language=objc>
     #[allow(unused)] // error message unused
     safe_area_err_msg: "-[UIView safeAreaInsets]",

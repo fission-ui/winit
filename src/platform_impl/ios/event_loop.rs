@@ -144,6 +144,7 @@ pub struct EventLoop<T: 'static> {
     //
     // Though we do still need to keep the observers around to prevent them from being deallocated.
     _did_finish_launching_observer: Retained<NSObject>,
+    _scene_will_connect_observer: Option<Retained<NSObject>>,
     _did_become_active_observer: Retained<NSObject>,
     _will_resign_active_observer: Retained<NSObject>,
     _will_enter_foreground_observer: Retained<NSObject>,
@@ -186,17 +187,18 @@ impl<T: 'static> EventLoop<T> {
                 app_state::did_finish_launching(mtm);
             },
         );
-        // UIKit scene lifecycle (required from iOS 27), see scene.rs.
-        let _scene_will_connect_observer = create_observer(
-            &center,
-            // `scene:willConnectToSession:options:`
-            &objc2_foundation::NSString::from_str("UISceneWillConnectNotification"),
-            move |notification| {
-                if let Some(scene) = unsafe { notification.object() } {
-                    super::scene::scene_will_connect(&scene);
-                }
-            },
-        );
+        let _scene_will_connect_observer = app_state::os_capabilities().scenes.then(|| {
+            create_observer(
+                &center,
+                &objc2_foundation::NSString::from_str("UISceneWillConnectNotification"),
+                move |notification| {
+                    // SAFETY: UIKit posts the connecting scene on the main thread.
+                    if let Some(scene) = unsafe { notification.object() } {
+                        super::scene::scene_will_connect(&scene);
+                    }
+                },
+            )
+        });
         let _did_become_active_observer = create_observer(
             &center,
             // `applicationDidBecomeActive:`
@@ -272,6 +274,7 @@ impl<T: 'static> EventLoop<T> {
             receiver,
             window_target: RootActiveEventLoop { p: ActiveEventLoop { mtm }, _marker: PhantomData },
             _did_finish_launching_observer,
+            _scene_will_connect_observer,
             _did_become_active_observer,
             _will_resign_active_observer,
             _will_enter_foreground_observer,
