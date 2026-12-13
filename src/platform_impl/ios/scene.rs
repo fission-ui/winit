@@ -73,20 +73,19 @@ pub(super) fn assigned(window: &WinitUIWindow) -> bool {
 
 /// The connecting scene need not be in connectedScenes yet. Do not retain it, or
 /// its session, on the window: UIKit owns the scene's lifetime.
-pub(super) fn attach(window: &WinitUIWindow, connecting: Option<&UIWindowScene>) -> bool {
+fn attach(
+    application: &UIApplication,
+    window: &WinitUIWindow,
+    connecting: Option<&UIWindowScene>,
+) -> bool {
     if !os_capabilities().scenes || !window.ivars().visible.get() || assigned(window) {
         return false;
     }
 
-    // SAFETY: The capability check above guards all scene API calls.
     if connecting.is_some_and(|scene| !same_screen(window, scene)) {
         return false;
     }
-    // set_visible can be called before UIApplicationMain; sharedApplication is
-    // still nil in that case, as in EventLoop::run. Wait for scene connection.
-    let application: Option<Retained<UIApplication>> =
-        unsafe { msg_send_id![UIApplication::class(), sharedApplication] };
-    let Some(application) = application else { return false };
+    // SAFETY: guarded by the iOS 13 capability check.
     let connected = unsafe { application.connectedScenes() };
     let candidates = connected
         .iter()
@@ -109,10 +108,44 @@ pub(super) fn attach(window: &WinitUIWindow, connecting: Option<&UIWindowScene>)
     true
 }
 
-pub(super) fn show(window: &WinitUIWindow) {
-    if window.ivars().visible.get() {
-        attach(window, None);
+fn application() -> Option<Retained<UIApplication>> {
+    // SAFETY: as in EventLoop::run; sharedApplication is nil before UIApplicationMain.
+    unsafe { msg_send_id![UIApplication::class(), sharedApplication] }
+}
+
+fn has_key_window(application: &UIApplication, window: &WinitUIWindow) -> bool {
+    if os_capabilities().scenes {
+        // SAFETY: windowScene and windows are available on iOS 13. The keyWindow
+        // accessor on UIWindowScene is only available starting with iOS 15.
+        if let Some(scene) = unsafe { window.windowScene() } {
+            return unsafe { scene.windows() }.iter().any(|w| w.isKeyWindow());
+        }
+    }
+    #[allow(deprecated)]
+    application
+        .windows()
+        .iter()
+        .any(|w| w.isKeyWindow() && ptr::eq(&*w.screen(), &*window.screen()))
+}
+
+fn present(application: &UIApplication, window: &WinitUIWindow, request_key: bool) {
+    if !window.ivars().visible.get() {
+        return;
+    }
+    if request_key && !has_key_window(application, window) {
         window.makeKeyAndVisible();
+    } else {
+        window.setHidden(false);
+    }
+}
+
+pub(super) fn show(window: &WinitUIWindow) {
+    // A pre-launch visibility change updates intent only. did_finish_launching
+    // will replay it after UIApplication exists.
+    let Some(application) = application() else { return };
+    if window.ivars().visible.get() {
+        attach(&application, window, None);
+        present(&application, window, window.ivars().take_initial_key_request());
     }
 }
 
@@ -121,6 +154,7 @@ pub(super) fn scene_will_connect(object: &AnyObject) {
     if role(scene) != APPLICATION {
         return;
     }
+    let Some(application) = application() else { return };
     // UIKit can call back into winit while moving a window. Release the borrow first.
     let windows: Vec<_> =
         WINDOWS.with(|w| w.borrow().iter().filter_map(|weak| weak.load()).collect());
@@ -129,12 +163,8 @@ pub(super) fn scene_will_connect(object: &AnyObject) {
             continue;
         }
         let was_key = window.isKeyWindow();
-        if attach(&window, Some(scene)) && window.ivars().visible.get() {
-            if was_key {
-                window.makeKeyAndVisible();
-            } else {
-                window.setHidden(false);
-            }
+        if attach(&application, &window, Some(scene)) {
+            present(&application, &window, was_key);
         }
     }
 }

@@ -134,9 +134,10 @@ impl Inner {
     pub fn set_visible(&self, visible: bool) {
         self.window.ivars().visible.set(visible);
         if visible {
-            super::scene::attach(&self.window, None);
+            super::scene::show(&self.window);
+        } else {
+            self.window.setHidden(true);
         }
-        self.window.setHidden(!visible)
     }
 
     pub fn is_visible(&self) -> Option<bool> {

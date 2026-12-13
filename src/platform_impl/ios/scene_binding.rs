@@ -7,11 +7,22 @@ use std::cell::{Cell, RefCell};
 pub(crate) struct SceneBinding {
     pub(super) visible: Cell<bool>,
     session: RefCell<Option<String>>,
+    initial_show: Cell<bool>,
 }
 
 impl SceneBinding {
     pub(super) fn new(visible: bool) -> Self {
-        Self { visible: Cell::new(visible), session: RefCell::new(None) }
+        Self {
+            visible: Cell::new(visible),
+            session: RefCell::new(None),
+            initial_show: Cell::new(true),
+        }
+    }
+
+    /// Creating a hidden window defers the initial key request until its first show.
+    /// Repeated visibility requests (e.g. scene activation) must not change focus.
+    pub(super) fn take_initial_key_request(&self) -> bool {
+        self.visible.get() && self.initial_show.replace(false)
     }
 
     /// UIKit or a host delegate can assign a scene before winit first shows the window.
@@ -65,6 +76,18 @@ mod tests {
         assert_eq!(window.select([("app".into(), 3)]), None);
         window.visible.set(true);
         assert_eq!(window.select([("other".into(), 4)]), None);
+    }
+
+    #[test]
+    fn initial_key_request_survives_hidden_launch_but_not_ordinary_resumes() {
+        let window = SceneBinding::new(false);
+        assert!(!window.take_initial_key_request());
+        window.visible.set(true);
+        assert!(window.take_initial_key_request());
+        assert!(!window.take_initial_key_request());
+        window.visible.set(false);
+        window.visible.set(true);
+        assert!(!window.take_initial_key_request());
     }
 
     #[test]
