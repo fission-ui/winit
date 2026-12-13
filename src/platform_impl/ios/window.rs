@@ -15,6 +15,7 @@ use objc2_ui_kit::{
 use tracing::{debug, warn};
 
 use super::app_state::EventWrapper;
+use super::scene_binding::SceneBinding;
 use super::view::WinitView;
 use super::view_controller::WinitViewController;
 use crate::cursor::Cursor;
@@ -42,7 +43,9 @@ declare_class!(
         const NAME: &'static str = "WinitUIWindow";
     }
 
-    impl DeclaredClass for WinitUIWindow {}
+    impl DeclaredClass for WinitUIWindow {
+        type Ivars = SceneBinding;
+    }
 
     unsafe impl WinitUIWindow {
         #[method(becomeKeyWindow)]
@@ -80,7 +83,8 @@ impl WinitUIWindow {
         frame: CGRect,
         view_controller: &UIViewController,
     ) -> Retained<Self> {
-        let this: Retained<Self> = unsafe { msg_send_id![mtm.alloc(), initWithFrame: frame] };
+        let this = mtm.alloc().set_ivars(SceneBinding::new(window_attributes.visible));
+        let this: Retained<Self> = unsafe { msg_send_id![super(this), initWithFrame: frame] };
 
         this.setRootViewController(Some(view_controller));
 
@@ -98,6 +102,7 @@ impl WinitUIWindow {
             _ => (),
         }
 
+        super::scene::remember(&this);
         this
     }
 
@@ -127,7 +132,12 @@ impl Inner {
     }
 
     pub fn set_visible(&self, visible: bool) {
-        self.window.setHidden(!visible)
+        self.window.ivars().visible.set(visible);
+        if visible {
+            super::scene::show(&self.window);
+        } else {
+            self.window.setHidden(true);
+        }
     }
 
     pub fn is_visible(&self) -> Option<bool> {
@@ -496,7 +506,7 @@ impl Window {
             warn!("`WindowAttributes::max_inner_size` is ignored on iOS");
         }
 
-        // TODO: transparency, visible
+        // TODO: transparency
 
         #[allow(deprecated)]
         let main_screen = UIScreen::mainScreen(mtm);
