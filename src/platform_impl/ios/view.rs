@@ -29,6 +29,42 @@ use crate::platform_impl::platform::DEVICE_ID;
 use crate::platform_impl::KeyEventExtra;
 use crate::window::{WindowAttributes, WindowId as RootWindowId};
 
+// UITextInputTraits setters are optional. UIKit can advertise a forwarded
+// selector without installing a Method on UITextView. objc2 checks that
+// method table in debug builds, before Objective-C can forward the message.
+macro_rules! set_input_trait {
+    (@abi setSecureTextEntry, $value:expr) => { objc2::runtime::Bool::new($value) };
+    (@abi $setter:ident, $value:expr) => { $value };
+    ($view:expr, $setter:ident, $value:expr) => {{
+        let view: &UITextView = $view;
+        let selector = sel!($setter:);
+        let value = $value;
+        if view.class().instance_method(selector).is_some() {
+            // Keep the generated binding and its signature check for real methods.
+            unsafe { view.$setter(value) };
+        } else if view.respondsToSelector(selector) {
+            // SAFETY: the same typed setter above checks the selector and Rust
+            // argument at compile time. BOOL needs its platform representation.
+            let value = set_input_trait!(@abi $setter, value);
+            unsafe { send_forwarded_trait(view, selector, value) };
+        }
+    }};
+}
+
+/// Only for a supported, forwarded, one-argument UITextInputTraits setter.
+/// The argument must use the Objective-C ABI for that selector.
+unsafe fn send_forwarded_trait<T: objc2::encode::EncodeArgument>(
+    view: &UITextView,
+    selector: objc2::runtime::Sel,
+    value: T,
+) {
+    // SAFETY: these setters all return void. Use the exact argument type
+    // (NSInteger-backed enum, BOOL or nullable NSString pointer) for objc_msgSend.
+    let send: unsafe extern "C" fn(&UITextView, objc2::runtime::Sel, T) =
+        unsafe { std::mem::transmute(objc2::ffi::objc_msgSend as *const ()) };
+    unsafe { send(view, selector, value) };
+}
+
 pub struct WinitViewState {
     text_view: RefCell<Option<Retained<UITextView>>>,
     syncing_text_state: Cell<bool>,
@@ -560,7 +596,7 @@ impl WinitView {
 
     pub(crate) fn set_secure_text_entry(&self, secure: bool) {
         if let Some(text_view) = self.ivars().text_view.borrow().as_ref() {
-            unsafe { text_view.setSecureTextEntry(secure) };
+            set_input_trait!(text_view, setSecureTextEntry, secure);
         }
     }
 
@@ -606,33 +642,47 @@ impl WinitView {
                 _ => None,
             })
         };
-        unsafe {
-            text_view.setKeyboardType(keyboard_type);
-            text_view.setReturnKeyType(return_key);
-            text_view.setAutocapitalizationType(capitalization);
-            text_view.setAutocorrectionType(if configuration.autocorrect {
+        set_input_trait!(&text_view, setKeyboardType, keyboard_type);
+        set_input_trait!(&text_view, setReturnKeyType, return_key);
+        set_input_trait!(&text_view, setAutocapitalizationType, capitalization);
+        set_input_trait!(
+            &text_view,
+            setAutocorrectionType,
+            if configuration.autocorrect {
                 UITextAutocorrectionType::Yes
             } else {
                 UITextAutocorrectionType::No
-            });
-            text_view.setSpellCheckingType(if configuration.spellcheck {
+            }
+        );
+        set_input_trait!(
+            &text_view,
+            setSpellCheckingType,
+            if configuration.spellcheck {
                 UITextSpellCheckingType::Yes
             } else {
                 UITextSpellCheckingType::No
-            });
-            text_view.setSmartDashesType(if configuration.smart_dashes {
+            }
+        );
+        set_input_trait!(
+            &text_view,
+            setSmartDashesType,
+            if configuration.smart_dashes {
                 UITextSmartDashesType::Yes
             } else {
                 UITextSmartDashesType::No
-            });
-            text_view.setSmartQuotesType(if configuration.smart_quotes {
+            }
+        );
+        set_input_trait!(
+            &text_view,
+            setSmartQuotesType,
+            if configuration.smart_quotes {
                 UITextSmartQuotesType::Yes
             } else {
                 UITextSmartQuotesType::No
-            });
-            text_view.setSecureTextEntry(configuration.secure);
-            text_view.setTextContentType(content_type);
-        }
+            }
+        );
+        set_input_trait!(&text_view, setSecureTextEntry, configuration.secure);
+        set_input_trait!(&text_view, setTextContentType, content_type);
     }
 
     pub(crate) fn recognize_pinch_gesture(&self, should_recognize: bool) {
